@@ -558,3 +558,173 @@ As a veteran novelist, act through the [thought process] shown in the code box. 
 
 ---
 
+## System Prompt Components
+
+These prompts are dynamically built by the system at runtime to create comprehensive system messages for the AI. They are located in `/electron/server/app/service/prompt.js` and combine multiple layers of context.
+
+### Architecture Overview
+
+The system prompt is built through a modular composition of four main components:
+
+1. **Base System Prompt** - User-configured system instructions
+2. **Knowledge Base (RAG) Layer** - Context from document retrieval
+3. **Tools Layer** - MCP (Model Context Protocol) tool descriptions
+4. **Custom Prompts** - Additional user-defined instructions
+
+**File Location:** `/electron/server/app/service/prompt.js`
+
+---
+
+### 1. Main System Prompt Builder
+
+**Purpose:** Orchestrates the composition of all prompt components into a single cohesive system message. This is the primary method called during chat request processing.
+
+**Method:** `buildSystemPrompt(systemPrompt, docs, tools, customPrompts)`
+
+**Parameters:**
+- `systemPrompt` (string) - User's base system prompt from session settings
+- `docs` (Array) - Knowledge base documents with matches and query
+- `tools` (Array) - Available MCP tools for the session
+- `customPrompts` (Object) - Custom prompt text in multiple languages
+
+**Functionality:**
+- Detects user language from `Accept-Language` header
+- Combines all prompt layers with double newline separators
+- Returns a complete system prompt string
+- Handles missing/optional components gracefully
+
+**Code:**
+```javascript
+buildSystemPrompt(systemPrompt, docs, tools, customPrompts) {
+  // Get language setting
+  const acceptLanguage = this.ctx.get('Accept-Language') || '';
+  const isChinese = acceptLanguage.includes('zh-CN') || acceptLanguage.includes('zh');
+
+  let finalPrompt = '';
+
+  // Add user-set system prompt
+  if (systemPrompt) {
+    finalPrompt = systemPrompt;
+  }
+
+  // Add knowledge base document prompt
+  if (docs && docs.matches && docs.matches.length > 0) {
+    const docsList = docs.matches
+    const question = docs.query
+    const docsPrompt = this.buildDocsPrompt(docsList, question, isChinese);
+    finalPrompt = finalPrompt ? `${finalPrompt}\n\n${docsPrompt}` : docsPrompt;
+  }
+
+  // Add tools prompt
+  if (tools && tools.length > 0) {
+    const toolsPrompt = this.buildToolsPrompt(tools, isChinese);
+    finalPrompt = finalPrompt ? `${finalPrompt}\n\n${toolsPrompt}` : toolsPrompt;
+  }
+
+  // Add custom prompts
+  if (customPrompts) {
+    const customPrompt = this.buildCustomPrompt(customPrompts, isChinese);
+    finalPrompt = finalPrompt ? `${finalPrompt}\n\n${customPrompt}` : customPrompt;
+  }
+
+  return finalPrompt;
+}
+```
+
+---
+
+## RAG & Knowledge Base Prompts
+
+These prompts inject retrieved document context into the system message, enabling the AI to answer questions based on user-uploaded documents and knowledge bases.
+
+### 2. Knowledge Base Assistant Prompt (Chinese)
+
+**Purpose:** Instructs the AI to act as a knowledge base assistant that answers questions using provided documents. Includes citation formatting requirements.
+
+**Method:** `buildDocsPrompt(docs, question, isChinese)` when `isChinese === true`
+
+**Use Case:** RAG (Retrieval Augmented Generation), document Q&A, knowledge base queries
+
+**Key Features:**
+- Structured role definition as "knowledge base assistant"
+- Clear instructions to only use provided materials
+- Custom markdown directive for citations: `:::docs{.docs-block}[...]:::`
+- Inline citation support for specific references
+- Fallback response when information is insufficient
+
+**Prompt:**
+```
+#背景#
+你是一名经验专业的知识库助手，你的任务是根据以下资料，简洁、专业地回答用户问题。如果资料中没有包含足够信息，请直接回答"无法根据现有资料回答"。
+
+#资料#
+[JSON-formatted document context]
+
+#目的#
+根据资料，简洁、专业地回答用户问题。
+
+#问题#
+[User's question]
+
+#输出#
+:::docs{.docs-block}
+[{"id": "文档id", "title":"文档title"}]
+:::
+你的回答内容
+
+#示例#
+:::docs{.docs-block}
+[{"id": "1", "title":"资料文档.doc"}]
+:::
+
+根据根据知识库搜索结果的分析，以下是xxx:
+##1. 回答内容标题
+回答内容。:::{.docs-inline}[{"id": "1", "title":"引用资料资料文档.doc"}]:::
+
+##2. 回答内容标题
+回答内容。
+
+#注意#
+- 请不要在回答中包含资料中不存在的内容。
+- 如果你引用了资料中的内容，请在你每句回答的后面使用指令，":::" 符号为英文半角，如
+:::docs{.docs-block}
+[{"id": "1", "title":"资料文档.doc"}]
+:::
+输出引用内容。
+```
+
+**Translation (English):**
+- Background: You are an experienced knowledge base assistant
+- Task: Answer questions concisely and professionally based on provided materials
+- If materials lack sufficient information, respond: "Unable to answer based on available materials"
+- Citations required using custom markdown directives
+
+---
+
+### 3. Knowledge Base Assistant Prompt (English)
+
+**Purpose:** English version of the knowledge base assistant prompt with simplified citation requirements.
+
+**Method:** `buildDocsPrompt(docs, question, isChinese)` when `isChinese === false`
+
+**Prompt:**
+```
+You are a helpful assistant with access to the following context:
+
+<context>
+[JSON-formatted document context]
+</context>
+
+Answer the question below using only the information from the context. Be as concise and accurate as possible. If the context does not contain enough information, respond with "I don't know based on the provided information."
+
+Question: [User's question]
+```
+
+**Key Differences from Chinese Version:**
+- Uses XML-style `<context>` tags instead of structured sections
+- Simpler format without custom markdown directives
+- Direct and concise instruction style
+- No citation formatting requirements
+
+---
+
