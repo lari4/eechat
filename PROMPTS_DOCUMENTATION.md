@@ -728,3 +728,330 @@ Question: [User's question]
 
 ---
 
+## Tool & MCP Integration Prompts
+
+These prompts enable the AI to use external tools through the Model Context Protocol (MCP). They describe available tools and provide formatting instructions for tool invocation.
+
+### 4. MCP Tools Prompt (Chinese)
+
+**Purpose:** Instructs the AI on how to use MCP tools to assist with tasks. Provides tool descriptions and invocation syntax.
+
+**Method:** `buildToolsPrompt(tools, isChinese)` when `isChinese === true`
+
+**Use Case:** Tool integration, function calling, MCP server integration, extended capabilities
+
+**Key Features:**
+- Lists all available tools with descriptions
+- Provides XML-style `<tool>` tag format for invocation
+- Supports tool parameters in JSON format
+- Numbered list of tools for easy reference
+
+**Prompt Template:**
+```
+你可以使用以下工具来辅助完成任务：
+
+[Tool List - numbered]
+1. [tool.name]: [tool.description]
+2. [tool.name]: [tool.description]
+...
+
+当你需要使用工具时，请使用以下格式：
+<tool>
+  工具名称: [工具名称]
+  参数: [参数JSON格式]
+</tool>
+```
+
+**Example with Tools:**
+```
+你可以使用以下工具来辅助完成任务：
+
+1. read_file: Reads a file from the filesystem
+2. write_file: Writes content to a file
+3. execute_command: Executes a shell command
+4. search_web: Searches the web for information
+
+当你需要使用工具时，请使用以下格式：
+<tool>
+  工具名称: [工具名称]
+  参数: [参数JSON格式]
+</tool>
+```
+
+**Translation (English):**
+- "You can use the following tools to assist with your tasks:"
+- "When you need to use a tool, please use the following format:"
+- "Tool name: [tool name]"
+- "Parameters: [parameters in JSON format]"
+
+---
+
+### 5. MCP Tools Prompt (English)
+
+**Purpose:** English version of the MCP tools prompt with identical structure and formatting requirements.
+
+**Method:** `buildToolsPrompt(tools, isChinese)` when `isChinese === false`
+
+**Prompt Template:**
+```
+You have access to the following tools to assist with your tasks:
+
+[Tool List - numbered]
+1. [tool.name]: [tool.description]
+2. [tool.name]: [tool.description]
+...
+
+When you need to use a tool, please use the following format:
+<tool>
+  name: [tool name]
+  parameters: [parameters in JSON format]
+</tool>
+```
+
+**Example with Tools:**
+```
+You have access to the following tools to assist with your tasks:
+
+1. read_file: Reads a file from the filesystem
+2. write_file: Writes content to a file
+3. execute_command: Executes a shell command
+4. search_web: Searches the web for information
+
+When you need to use a tool, please use the following format:
+<tool>
+  name: [tool name]
+  parameters: [parameters in JSON format]
+</tool>
+```
+
+**Key Features:**
+- Same structure as Chinese version
+- Clear invocation syntax with XML-style tags
+- JSON parameter format for structured data
+- Supports any MCP-compatible tools
+
+---
+
+### 6. Custom Prompts
+
+**Purpose:** Allows users to add additional custom instructions in multiple languages that are appended to the system prompt.
+
+**Method:** `buildCustomPrompt(customPrompts, isChinese)`
+
+**Parameters:**
+- `customPrompts` (Object) - Contains `zh` and `en` properties with custom prompt text
+
+**Functionality:**
+- Selects Chinese (`zh`) or English (`en`) version based on language setting
+- Falls back to alternate language if preferred version not available
+- Returns empty string if no custom prompts provided
+
+**Use Case:**
+- User-specific instructions
+- Organization-wide policies
+- Domain-specific guidelines
+- Additional context or constraints
+
+**Code:**
+```javascript
+buildCustomPrompt(customPrompts, isChinese) {
+  if (!customPrompts) {
+    return '';
+  }
+
+  // Select prompt based on language, with fallback
+  const prompt = isChinese ?
+    (customPrompts.zh || customPrompts.en || '') :
+    (customPrompts.en || customPrompts.zh || '');
+
+  return prompt;
+}
+```
+
+---
+
+## Default System Prompts
+
+These are the default prompts used when no user customization is provided.
+
+### 7. Default Session System Prompt
+
+**Purpose:** The default system prompt used for new chat sessions when users haven't configured a custom prompt.
+
+**File Location:** `/src/stores/session.ts`
+
+**Default Value:**
+```
+You are a helpful assistant
+```
+
+**Use Case:**
+- New session initialization
+- Fallback when no custom prompt configured
+- Simple, general-purpose assistant behavior
+
+**Configuration Options:**
+Users can override this default through session settings, which also include:
+- `temperature`: 0.6 (controls randomness)
+- `top_p`: 1 (nucleus sampling)
+- `presence_penalty`: 0 (reduces repetition)
+- `frequency_penalty`: 0 (reduces frequency bias)
+
+---
+
+### 8. RAG LangChain Prompt Template
+
+**Purpose:** Template used by the LangChain RAG pipeline for retrieval-augmented generation.
+
+**File Location:** `/packages/rag/src/index.ts`
+
+**Source:** Pulled from LangChain Hub
+
+**Code:**
+```typescript
+const promptTemplate = await pull<ChatPromptTemplate>('rlm/rag-prompt')
+```
+
+**Template Name:** `rlm/rag-prompt`
+
+**Description:**
+- Standard RAG prompt template from LangChain community
+- Optimized for question-answering with document context
+- Invokes with `{ question, context }` parameters
+- Works with DeepSeek Chat and GPT-4o Mini models
+
+**Use Case:**
+- Standalone RAG pipeline (separate from main chat)
+- Direct document-based question answering
+- Vectorstore retrieval with semantic search
+
+---
+
+## Prompt Usage Patterns
+
+### Message Flow in Chat Pipeline
+
+The complete message structure sent to LLM APIs follows this pattern:
+
+```javascript
+[
+  {
+    role: 'system',
+    content: buildSystemPrompt(sessionPrompt, docs, tools, customPrompts)
+  },
+  {
+    role: 'user',
+    content: 'User message'
+  },
+  {
+    role: 'assistant',
+    content: 'Previous AI response'
+  },
+  {
+    role: 'user',
+    content: 'Next user message'
+  }
+  // ... continuing conversation history
+]
+```
+
+**Special Cases:**
+
+1. **Reasoning Models** (OpenAI o1, DeepSeek R1, QwQ):
+   - Support `reasoning_content` field for chain-of-thought
+   - Display reasoning process separately from final answer
+
+2. **Tool Calls:**
+   - Tool invocations converted to OpenAI tool call format
+   - Tool responses added as tool message role
+   - Supports MCP tool integration
+
+3. **Streaming Responses:**
+   - All prompts support streaming mode
+   - Real-time token-by-token response delivery
+   - Handled by LLM provider services
+
+---
+
+## Prompt Locations Summary
+
+| **Component** | **File Path** | **Purpose** |
+|---------------|---------------|-------------|
+| Pre-configured Prompts | `/public/promot_en-US.json` | 176 role-based prompts (English) |
+| Pre-configured Prompts | `/public/promot.json` | 176 role-based prompts (Chinese) |
+| System Prompt Builder | `/electron/server/app/service/prompt.js` | Dynamic prompt composition |
+| Default System Prompt | `/src/stores/session.ts` | Session default settings |
+| RAG Prompt Template | `/packages/rag/src/index.ts` | LangChain RAG pipeline |
+| Chat Service | `/electron/server/app/service/chat.js` | Message formatting & API calls |
+| LLM Providers | `/electron/server/app/service/llm/*.js` | Provider-specific implementations |
+
+---
+
+## Language Support
+
+All system-generated prompts support **bilingual operation**:
+
+- **Chinese (zh-CN):** Detected from `Accept-Language` header
+- **English (en-US):** Default fallback
+
+**Detection Logic:**
+```javascript
+const acceptLanguage = this.ctx.get('Accept-Language') || '';
+const isChinese = acceptLanguage.includes('zh-CN') || acceptLanguage.includes('zh');
+```
+
+**Language-Specific Variations:**
+- RAG prompts: Different citation formats
+- Tool prompts: Translated instructions
+- Custom prompts: Separate `zh` and `en` properties
+
+---
+
+## Integration Points
+
+### Where Prompts Are Used:
+
+1. **Chat Requests** (`/electron/server/app/controller/chat.js`)
+   - Receives user message
+   - Calls `PromptService.buildSystemPrompt()`
+   - Formats messages for LLM API
+   - Sends to appropriate provider
+
+2. **Knowledge Base Queries** (RAG)
+   - Retrieves similar documents from vector store
+   - Injects docs into system prompt via `buildDocsPrompt()`
+   - Maintains citation tracking
+
+3. **MCP Tool Usage**
+   - Tools registered from MCP servers
+   - Converted to OpenAI tool format
+   - Injected via `buildToolsPrompt()`
+   - Tool responses fed back to conversation
+
+4. **Session Management**
+   - User can select from 176 pre-configured prompts
+   - Custom system prompt per session
+   - Temperature and sampling parameters
+   - Model selection (OpenAI, DeepSeek, Claude, Gemini, Ollama)
+
+---
+
+## Prompt Design Principles
+
+Based on analysis of the application's prompts, key design principles include:
+
+1. **Structured Format:** Use clear sections (#Background#, #Goals#, #Skills#, etc.)
+2. **Role Definition:** Establish clear persona and expertise
+3. **Constraints:** Define what the AI should and shouldn't do
+4. **Output Format:** Specify exact format requirements
+5. **Workflow:** Step-by-step process for task completion
+6. **Language Awareness:** Bilingual support with cultural adaptation
+7. **Modularity:** Composable components that work together
+8. **Context Injection:** Dynamic insertion of relevant information
+9. **Citation Requirements:** Clear source attribution (especially RAG)
+10. **Tool Integration:** Structured format for external capabilities
+
+---
+
+*End of Prompts Documentation*
+
